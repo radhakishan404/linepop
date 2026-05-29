@@ -1,0 +1,22 @@
+{
+  "name": "linepop-remotion",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cinematic frame-synced subtitles for Linepop (Remotion + FFmpeg)",
+  "scripts": {
+    "studio": "remotion studio",
+    "render": "remotion render src/index.ts Reel out/reel.mp4",
+    "render:still": "remotion still src/index.ts Reel out/preview.png --frame=90"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.286",
+    "@remotion/media-utils": "^4.0.286",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.286"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "typescript": "^5.8.3"
+  }
+}

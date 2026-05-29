@@ -1,0 +1,46 @@
+{
+  "name": "linepop",
+  "description": "Browser-only video captions: Whisper transcribe, edit script, burn subtitles into MP4 — no API keys.",
+  "private": false,
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/radhakishan404/linepop.git"
+  },
+  "homepage": "https://github.com/radhakishan404/linepop#readme",
+  "bugs": {
+    "url": "https://github.com/radhakishan404/linepop/issues"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "postinstall": "node scripts/sync-ffmpeg-core.mjs",
+    "remotion:studio": "npm run studio --prefix remotion"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2",
+    "@huggingface/transformers": "^3.8.0",
+    "@remotion/player": "^4.0.467",
+    "@remotion/web-renderer": "^4.0.467",
+    "jassub": "^2.5.1",
+    "plyr": "^3.8.4",
+    "preact": "^10.26.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.467",
+    "wavesurfer.js": "^7.12.7"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.2",
+    "@types/react": "^18.3.29",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "~5.8.3",
+    "vite": "^6.3.5"
+  }
+}

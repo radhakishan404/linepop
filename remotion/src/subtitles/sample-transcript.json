@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "mode": "english",
+  "duration": 8.5,
+  "lines": [
+    {
+      "start": 0.2,
+      "end": 2.8,
+      "text": "anyone can do it",
+      "words": [
+        { "text": "anyone", "start": 0.2, "end": 0.85 },
+        { "text": "can", "start": 0.9, "end": 1.2 },
+        { "text": "do", "start": 1.25, "end": 1.55 },
+        { "text": "it", "start": 1.6, "end": 2.8 }
+      ]
+    },
+    {
+      "start": 3.1,
+      "end": 6.4,
+      "text": "create engaging content",
+      "words": [
+        { "text": "create", "start": 3.1, "end": 3.75 },
+        { "text": "engaging", "start": 3.8, "end": 4.6 },
+        { "text": "content", "start": 4.65, "end": 6.4 }
+      ]
+    }
+  ]
+}
