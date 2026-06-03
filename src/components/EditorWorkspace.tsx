@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CaptionPlacement, CaptionTemplate } from "../core/presets";
+import { RESOLVE_TEMPLATES } from "../core/resolve-presets";
 import type { PlayerApi } from "./VideoPreview";
 import type { Transcript, WordCue } from "../core/transcript";
 import { formatFileSize } from "../core/format";
 import { safePlay } from "../core/safe-play";
-import { loadFavoriteTemplateIds, saveFavoriteTemplateIds, toggleFavorite } from "../core/favorites";
 import { rewrapTranscript, splitLineAt, trimLine, updateWord } from "../core/transcript-edit";
 import { TEMPLATES } from "../core/presets";
 import { TranscriptEditor } from "./TranscriptEditor";
 import { VideoPreview, type VideoDimensions } from "./VideoPreview";
+import { AudioPreview, type AudioPlayerApi } from "./AudioPreview";
 import { MiniTimeline } from "./MiniTimeline";
 import { WordEditBar } from "./WordEditBar";
+import { ResolveExportPanel, type ResolveExportKind } from "./ResolveExportPanel";
+import { ResolveCaptionPreview } from "./ResolveCaptionPreview";
+import { StorageFootprintPanel } from "./StorageFootprintPanel";
+import type { SessionFootprintInput } from "../core/session-footprint";
 
 export function EditorWorkspace({
   fileName,
@@ -40,7 +45,13 @@ export function EditorWorkspace({
   exportDetail,
   onDownloadVideo,
   conversionFailed,
-  isAudioOnly,
+  audioWorkflow,
+  audioUrl,
+  onExportResolve,
+  onSaveDraft,
+  draftToast,
+  footprintInput,
+  onClearSession,
   canUndo,
   canRedo,
   onUndo,
@@ -74,7 +85,13 @@ export function EditorWorkspace({
   exportDetail: string;
   onDownloadVideo: () => void;
   conversionFailed: boolean;
-  isAudioOnly: boolean;
+  audioWorkflow: boolean;
+  audioUrl: string | null;
+  onExportResolve: (kind: ResolveExportKind) => void;
+  onSaveDraft: () => void;
+  draftToast?: string;
+  footprintInput: SessionFootprintInput;
+  onClearSession: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -82,37 +99,36 @@ export function EditorWorkspace({
   duration: number;
 }) {
   const playerRef = useRef<PlayerApi | null>(null);
+  const audioPlayerRef = useRef<AudioPlayerApi | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState(-1);
   const [selectedLineIndex, setSelectedLineIndex] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
-  const [favorites, setFavorites] = useState(loadFavoriteTemplateIds);
   const [wordEdit, setWordEdit] = useState<{ line: number; word: number } | null>(null);
 
-  const sortedTemplates = useMemo(() => {
-    const fav = new Set(favorites);
-    return [...TEMPLATES].sort((a, b) => {
-      const af = fav.has(a.id) ? 0 : 1;
-      const bf = fav.has(b.id) ? 0 : 1;
-      return af - bf || a.name.localeCompare(b.name);
-    });
-  }, [favorites]);
+  const styleTemplates = audioWorkflow ? RESOLVE_TEMPLATES : TEMPLATES;
+
+  const syncTimeFromMedia = (t: number) => {
+    setCurrentTime(t);
+    let idx = -1;
+    for (let i = 0; i < transcript.lines.length; i++) {
+      const line = transcript.lines[i];
+      if (t >= line.start && t <= line.end) {
+        idx = i;
+        break;
+      }
+    }
+    setActiveLineIndex(idx);
+  };
+
+  const previewLineText = useMemo(() => {
+    if (activeLineIndex >= 0) return transcript.lines[activeLineIndex]?.text ?? "";
+    return transcript.lines[0]?.text ?? "";
+  }, [activeLineIndex, transcript.lines]);
 
   useEffect(() => {
     const v = playerRef.current?.video;
     if (!v) return;
-    const tick = () => {
-      const t = v.currentTime;
-      setCurrentTime(t);
-      let idx = -1;
-      for (let i = 0; i < transcript.lines.length; i++) {
-        const line = transcript.lines[i];
-        if (t >= line.start && t <= line.end) {
-          idx = i;
-          break;
-        }
-      }
-      setActiveLineIndex(idx);
-    };
+    const tick = () => syncTimeFromMedia(v.currentTime);
     v.addEventListener("timeupdate", tick);
     v.addEventListener("seeked", tick);
     return () => {
@@ -126,34 +142,30 @@ export function EditorWorkspace({
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const v = playerRef.current?.video;
-      if (!v) return;
+      const a = audioPlayerRef.current?.audio;
+      const media = v ?? a;
+      if (!media) return;
 
       if (e.code === "Space") {
         e.preventDefault();
-        if (v.paused) playerRef.current?.play?.() ?? safePlay(v);
-        else v.pause();
+        if (media.paused) {
+          if (v) playerRef.current?.play?.() ?? safePlay(v);
+          else void a?.play();
+        } else media.pause();
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
         const next = Math.min(transcript.lines.length - 1, activeLineIndex < 0 ? 0 : activeLineIndex + 1);
         setSelectedLineIndex(next);
-        playerRef.current?.seek(transcript.lines[next].start);
+        const seek = playerRef.current?.seek ?? audioPlayerRef.current?.seek;
+        seek?.(transcript.lines[next].start);
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
         const prev = Math.max(0, activeLineIndex <= 0 ? 0 : activeLineIndex - 1);
         setSelectedLineIndex(prev);
-        playerRef.current?.seek(transcript.lines[prev].start);
-      }
-      if (e.key === "Enter" && activeLineIndex >= 0) {
-        e.preventDefault();
-        const line = transcript.lines[activeLineIndex];
-        const pair = splitLineAt(line, Math.max(0, Math.floor(line.words.length / 2) - 1));
-        if (pair) {
-          const lines = [...transcript.lines];
-          lines.splice(activeLineIndex, 1, pair[0], pair[1]);
-          onTranscript({ ...transcript, lines });
-        }
+        const seek = playerRef.current?.seek ?? audioPlayerRef.current?.seek;
+        seek?.(transcript.lines[prev].start);
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "z") {
         e.preventDefault();
@@ -163,12 +175,222 @@ export function EditorWorkspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [transcript, activeLineIndex, onUndo, onRedo, onTranscript]);
+  }, [transcript, activeLineIndex, onUndo, onRedo]);
 
   const editingWord: WordCue | null =
     wordEdit && transcript.lines[wordEdit.line]?.words[wordEdit.word]
       ? transcript.lines[wordEdit.line].words[wordEdit.word]
       : null;
+
+  if (audioWorkflow) {
+    return (
+      <div class="editor editor--resolve">
+        <header class="editor-topbar">
+          <div class="editor-brand">
+            <span class="editor-logo">Linepop</span>
+            <span class="editor-mode-badge">Audio → Resolve</span>
+          </div>
+          <div class="editor-file-meta">
+            <strong class="editor-filename" title={fileName}>
+              {fileName}
+            </strong>
+            <span class="editor-file-sub">
+              {formatFileSize(fileSize)} · {transcript.lines.length} lines · verify &amp; export
+            </span>
+          </div>
+          <div class="editor-topbar-actions">
+            <button type="button" class="ghost editor-icon-btn" disabled={!canUndo} onClick={onUndo} title="Undo">
+              ↶
+            </button>
+            <button type="button" class="ghost editor-icon-btn" disabled={!canRedo} onClick={onRedo} title="Redo">
+              ↷
+            </button>
+            <button type="button" class="ghost editor-btn-secondary" onClick={onSaveDraft} title="Save caption edits to this browser">
+              Save draft
+            </button>
+            <button type="button" class="ghost editor-btn-secondary" onClick={onClearSession}>
+              Clear file
+            </button>
+            <button type="button" class="ghost editor-btn-secondary" onClick={onNewProject}>
+              New project
+            </button>
+          </div>
+        </header>
+
+        {draftToast ? <p class="editor-export-toast">{draftToast}</p> : null}
+        {exportDetail ? <p class="editor-export-toast">{exportDetail}</p> : null}
+
+        <div class="editor-body editor-body--resolve">
+          <aside class="editor-panel editor-panel--script">
+            <div class="editor-panel-head editor-panel-head--compact">
+              <h2>Captions</h2>
+              <p class="editor-panel-hint">Edit text, then play audio to check timing.</p>
+            </div>
+            <div class="wrap-controls wrap-controls--compact">
+              <label>
+                Chars
+                <input
+                  type="number"
+                  min={20}
+                  max={56}
+                  value={maxChars}
+                  onInput={(e) => onMaxChars(Number((e.target as HTMLInputElement).value))}
+                />
+              </label>
+              <label>
+                Words
+                <input
+                  type="number"
+                  min={4}
+                  max={14}
+                  value={maxWords}
+                  onInput={(e) => onMaxWords(Number((e.target as HTMLInputElement).value))}
+                />
+              </label>
+              <button
+                type="button"
+                class="ghost"
+                onClick={() => onTranscript(rewrapTranscript(transcript, { maxChars, maxWords }))}
+              >
+                Reflow
+              </button>
+            </div>
+            <TranscriptEditor
+              transcript={transcript}
+              onChange={onTranscript}
+              activeLineIndex={activeLineIndex}
+              onSeekToLine={(_i, start) => audioPlayerRef.current?.seek(Math.max(0, start))}
+            />
+          </aside>
+
+          <main class="editor-panel editor-panel--verify">
+            {audioUrl ? (
+              <AudioPreview
+                audioUrl={audioUrl}
+                transcript={transcript}
+                currentTime={currentTime}
+                onSeek={(t) => audioPlayerRef.current?.seek(t)}
+                onRegisterPlayer={(api) => {
+                  audioPlayerRef.current = api;
+                }}
+                onTimeUpdate={syncTimeFromMedia}
+              />
+            ) : (
+              <p class="editor-panel-hint">Loading audio…</p>
+            )}
+
+            <ResolveCaptionPreview
+              lineText={previewLineText}
+              template={template}
+              fontSize={fontSize}
+              primaryColor={primaryColor}
+              placement={placement}
+            />
+
+            <MiniTimeline
+              transcript={transcript}
+              duration={duration}
+              currentTime={currentTime}
+              selectedLineIndex={selectedLineIndex}
+              onSeek={(t) => audioPlayerRef.current?.seek(t)}
+              onSelectLine={setSelectedLineIndex}
+              onTrimLine={(i, start, end) => onTranscript(trimLine(transcript, i, start, end))}
+            />
+
+            <section class="resolve-styles">
+              <h3>Resolve style (ASS export)</h3>
+              <p class="editor-panel-hint">
+                Pick a look for the <strong>.ass</strong> file. SRT stays plain text + timing.
+              </p>
+              <div class="resolve-style-grid">
+                {styleTemplates.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    class={`resolve-style-card${t.id === templateId ? " is-selected" : ""}`}
+                    onClick={() => onTemplateId(t.id)}
+                  >
+                    <strong>{t.name}</strong>
+                    <span>{t.description}</span>
+                  </button>
+                ))}
+              </div>
+              <div class="controls controls--stacked resolve-style-controls">
+                <label>
+                  Font size (ASS)
+                  <input
+                    type="range"
+                    min={36}
+                    max={72}
+                    value={fontSize}
+                    onInput={(e) => onFontSize(Number((e.target as HTMLInputElement).value))}
+                  />
+                </label>
+                <label>
+                  Color
+                  <input
+                    type="color"
+                    value={primaryColor}
+                    onInput={(e) => onPrimaryColor((e.target as HTMLInputElement).value)}
+                  />
+                </label>
+                <label>
+                  Position
+                  <select
+                    value={placement}
+                    onChange={(e) =>
+                      onPlacement((e.target as HTMLSelectElement).value as CaptionPlacement)
+                    }
+                  >
+                    <option value="bottom">Bottom</option>
+                    <option value="middle">Middle</option>
+                    <option value="top">Top</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+
+            <ResolveExportPanel
+              template={template}
+              onExport={onExportResolve}
+              disabled={transcript.lines.length === 0}
+            />
+          </main>
+        </div>
+
+        <footer class="editor-float-bar editor-float-bar--resolve">
+          <button
+            type="button"
+            class="ghost editor-float-play"
+            onClick={() => {
+              audioPlayerRef.current?.seek(0);
+              void audioPlayerRef.current?.play();
+            }}
+          >
+            ▶ Play from start
+          </button>
+          <button
+            type="button"
+            class="editor-btn-download"
+            disabled={transcript.lines.length === 0}
+            onClick={() => onExportResolve("srt")}
+          >
+            Download .SRT
+          </button>
+          <button
+            type="button"
+            class="editor-btn-download editor-btn-download--accent"
+            disabled={transcript.lines.length === 0}
+            onClick={() => onExportResolve("ass")}
+          >
+            Download styled .ASS
+          </button>
+        </footer>
+
+        <StorageFootprintPanel input={footprintInput} compact />
+      </div>
+    );
+  }
 
   return (
     <div class="editor">
@@ -191,11 +413,19 @@ export function EditorWorkspace({
           <button type="button" class="ghost editor-icon-btn" disabled={!canRedo} onClick={onRedo} title="Redo">
             ↷
           </button>
+          <button type="button" class="ghost editor-btn-secondary" onClick={onSaveDraft}>
+            Save draft
+          </button>
+          <button type="button" class="ghost editor-btn-secondary" onClick={onClearSession}>
+            Clear file
+          </button>
           <button type="button" class="ghost editor-btn-secondary" onClick={onNewProject}>
-            New video
+            New project
           </button>
         </div>
       </header>
+
+      {draftToast ? <p class="editor-export-toast">{draftToast}</p> : null}
 
       {exporting ? (
         <div class="editor-export-bar" role="status">
@@ -288,10 +518,6 @@ export function EditorWorkspace({
                   <div class="video-placeholder">
                     <p><strong>Could not prepare this video</strong></p>
                   </div>
-                ) : isAudioOnly ? (
-                  <div class="video-placeholder">
-                    <p>Upload a video file to download with captions.</p>
-                  </div>
                 ) : null}
               </div>
             )}
@@ -317,25 +543,9 @@ export function EditorWorkspace({
           </div>
           <div class="editor-panel-scroll">
             <div class="template-grid template-grid--editor">
-              {sortedTemplates.map((t) => (
+              {styleTemplates.map((t) => (
                 <div key={t.id} class={`template-card-wrap ${t.id === templateId ? "selected" : ""}`}>
-                  <button
-                    type="button"
-                    class={`template-fav${favorites.includes(t.id) ? " is-on" : ""}`}
-                    title="Favorite"
-                    onClick={() => {
-                      const next = toggleFavorite(t.id, favorites);
-                      setFavorites(next);
-                      saveFavoriteTemplateIds(next);
-                    }}
-                  >
-                    ★
-                  </button>
-                  <button
-                    type="button"
-                    class="template-card"
-                    onClick={() => onTemplateId(t.id)}
-                  >
+                  <button type="button" class="template-card" onClick={() => onTemplateId(t.id)}>
                     <span class={`template-swatch ${t.styleClass || "template-swatch--default"}`}>
                       Aa
                     </span>
@@ -402,6 +612,8 @@ export function EditorWorkspace({
           {exporting ? `Preparing… ${exportPct}%` : "Download video"}
         </button>
       </footer>
+
+      <StorageFootprintPanel input={footprintInput} compact />
     </div>
   );
 }

@@ -76,7 +76,7 @@ async function loadFfmpegCore(onStatus?: (message: string) => void): Promise<FFm
   onStatus?.("Starting FFmpeg worker…");
   await withTimeout(
     ff.load({ coreURL, wasmURL }),
-    90_000,
+    180_000,
     "FFmpeg worker init",
   );
 
@@ -90,13 +90,6 @@ async function loadFfmpegCore(onStatus?: (message: string) => void): Promise<FFm
 
   onStatus?.("FFmpeg ready");
   return ff;
-}
-
-/** Warm up FFmpeg in the background (optional). */
-export function prefetchFfmpeg(onStatus?: (message: string) => void): void {
-  void getSharedFfmpeg(onStatus).catch((err) => {
-    console.warn("FFmpeg prefetch failed:", err);
-  });
 }
 
 export async function getSharedFfmpeg(

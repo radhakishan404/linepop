@@ -47,8 +47,15 @@ async function runSegment(
   modelId: string,
 ): Promise<AsrOutput> {
   const sliceSec = slice.length / SAMPLE_RATE;
-  const chunkLengthS = Math.min(CHUNK_SECONDS, Math.max(1, Math.ceil(sliceSec)));
-  const strideS = Math.min(STRIDE_SECONDS, Math.max(1, Math.floor(chunkLengthS / 5)));
+  /** Short clips: one window so Whisper does not drop the tail (30s internal chunks often truncate cues). */
+  const chunkLengthS =
+    sliceSec <= 120
+      ? Math.max(1, Math.ceil(sliceSec))
+      : Math.min(CHUNK_SECONDS, Math.max(1, Math.ceil(sliceSec)));
+  const strideS =
+    sliceSec <= 120
+      ? Math.min(5, Math.max(1, Math.floor(chunkLengthS / 12)))
+      : Math.min(STRIDE_SECONDS, Math.max(1, Math.floor(chunkLengthS / 5)));
   const base = {
     chunk_length_s: chunkLengthS,
     stride_length_s: strideS,
@@ -208,7 +215,65 @@ async function transcribeWithQuality(
 
   report("transcribe", { status: "done", percent: 100, detail: "Speech converted" });
 
-  return { text: fullText, chunks: allChunks };
+  return reconcileTranscription(audio, { text: fullText, chunks: allChunks });
+}
+
+function wordCount(s: string): number {
+  return s.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/** Whisper often returns full `text` but partial `chunks` — keep timing aligned with audio length. */
+function reconcileTranscription(
+  audio: Float32Array,
+  result: TranscribeResult,
+): TranscribeResult {
+  const duration = audio.length / SAMPLE_RATE;
+  const fullText = result.text.trim();
+  const chunkJoined = result.chunks
+    .map((c) => c.text)
+    .join(" ")
+    .trim();
+
+  let lastEnd = 0;
+  for (const c of result.chunks) {
+    const end = c.timestamp[1] ?? c.timestamp[0] ?? 0;
+    if (end > lastEnd) lastEnd = end;
+  }
+
+  const missingWords =
+    wordCount(fullText) > 0 &&
+    wordCount(chunkJoined) < wordCount(fullText) * 0.85;
+  const shortCoverage = duration > 0 && lastEnd < duration * 0.72;
+
+  if ((missingWords || shortCoverage) && fullText) {
+    return {
+      text: fullText,
+      chunks: [{ timestamp: [0, duration], text: fullText }],
+    };
+  }
+
+  const chunks = result.chunks.map((c, i) => {
+    const start = c.timestamp[0] ?? 0;
+    let end = c.timestamp[1];
+    if (end === null || end === undefined) {
+      const nextStart = result.chunks[i + 1]?.timestamp[0];
+      end = nextStart !== null && nextStart !== undefined ? nextStart : duration;
+    }
+    return { text: c.text, timestamp: [start, end] as [number, number | null] };
+  });
+
+  if (chunks.length > 0 && duration > 0) {
+    const last = chunks[chunks.length - 1];
+    const end = last.timestamp[1] ?? 0;
+    if (end < duration * 0.92) {
+      chunks[chunks.length - 1] = {
+        ...last,
+        timestamp: [last.timestamp[0] ?? 0, duration],
+      };
+    }
+  }
+
+  return { text: fullText || chunkJoined, chunks };
 }
 
 export async function transcribeAudio(

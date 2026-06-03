@@ -5,10 +5,12 @@ export function ProcessPanel({
   steps,
   fileName,
   fileSizeLabel,
+  onCancel,
 }: {
   steps: StepState[];
   fileName?: string;
   fileSizeLabel?: string;
+  onCancel?: () => void;
 }) {
   const overall = overallFromSteps(steps);
   const active = steps.find((s) => s.status === "active");
@@ -24,6 +26,11 @@ export function ProcessPanel({
         <div class="process-bar-fill" style={{ width: `${overall}%` }} />
       </div>
       {detail ? <p class="process-detail">{detail}</p> : null}
+      {onCancel ? (
+        <button type="button" class="ghost process-cancel" onClick={onCancel}>
+          Clear file &amp; stop processing
+        </button>
+      ) : null}
       <ol class="process-steps">
         {STEP_ORDER.map((id) => {
           const step = steps.find((s) => s.id === id)!;

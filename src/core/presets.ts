@@ -398,6 +398,20 @@ function alignmentFor(placement: CaptionPlacement): number {
   return 2;
 }
 
+function assMotionPrefix(template: CaptionTemplate): string {
+  switch (template.animation) {
+    case "pop":
+    case "bounce":
+      return "{\\fad(120,180)\\fscx110\\fscy110}";
+    case "glow":
+      return "{\\fad(200,280)}";
+    case "wave":
+      return "{\\fad(160,200)\\move(960,1000,960,980)}";
+    default:
+      return "{\\fad(80,120)}";
+  }
+}
+
 function karaokeLine(
   line: Transcript["lines"][0],
   active: string,
@@ -446,11 +460,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const end = secondsToAssTime(line.end);
       let text: string;
 
+      const motion = template.animation !== "none" ? assMotionPrefix(template) : "";
+
       if (template.wordByWord && line.words.length > 0) {
         const inactive = hexToAssBgr(template.inactiveColor);
-        text = karaokeLine(line, primary, inactive);
+        text = `${motion}${karaokeLine(line, primary, inactive)}`;
       } else {
-        text = `{\\1c${primary}}${line.text}`;
+        text = `${motion}{\\1c${primary}}${line.text}`;
       }
 
       return `Dialogue: 0,${start},${end},Default,,0,0,0,,${text}`;

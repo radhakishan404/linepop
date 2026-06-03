@@ -45,6 +45,7 @@ export function chunksToTranscript(
   chunks: ChunkTimestamp[],
   mode: SpeechMode,
   wrap = DEFAULT_WRAP,
+  audioDuration?: number,
 ): Transcript {
   const { maxChars, maxWords } = wrapOpts(wrap);
   const lines: LineCue[] = [];
@@ -71,7 +72,11 @@ export function chunksToTranscript(
   }
   flushLine(buffer, lines);
 
-  const duration = lines.length > 0 ? lines[lines.length - 1].end : 0;
+  const lineEnd = lines.length > 0 ? lines[lines.length - 1].end : 0;
+  const duration =
+    audioDuration && audioDuration > 0
+      ? Math.max(audioDuration, lineEnd)
+      : lineEnd;
 
   return { version: 1, mode, duration, lines };
 }

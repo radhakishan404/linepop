@@ -88,15 +88,46 @@ export async function extractAudioFromVideo(
 export async function mediaToSamples(
   file: File,
   report: PipelineReporter,
+  options?: { audioOnlyWorkflow?: boolean },
 ): Promise<{ samples: Float32Array; duration: number }> {
   const { decodeAudioFile, isLikelyVideo } = await import("./decode-audio");
+
+  const tryBrowserDecodeFirst =
+    !isLikelyVideo(file) || Boolean(options?.audioOnlyWorkflow);
+
+  if (tryBrowserDecodeFirst) {
+    report("prepare", {
+      percent: 8,
+      detail: isLikelyVideo(file)
+        ? "Trying fast audio decode (no FFmpeg)…"
+        : "Decoding audio in the browser…",
+    });
+    try {
+      const result = await decodeAudioFile(file);
+      report("prepare", {
+        percent: 100,
+        detail: `Audio ready · ${result.duration.toFixed(1)}s (no FFmpeg)`,
+        status: "done",
+      });
+      return result;
+    } catch (err) {
+      if (!isLikelyVideo(file)) {
+        throw err instanceof Error
+          ? err
+          : new Error("Could not decode this audio file. Try WAV or MP3.");
+      }
+      report("prepare", {
+        percent: 12,
+        detail: "Browser could not read this video — loading FFmpeg (one-time, ~30 MB)…",
+      });
+    }
+  }
 
   if (isLikelyVideo(file)) {
     const samples = await extractAudioFromVideo(file, report);
     return { samples, duration: samples.length / 16000 };
   }
 
-  report("prepare", { percent: 10, detail: "Decoding audio file…" });
   const result = await decodeAudioFile(file);
   report("prepare", {
     percent: 100,
