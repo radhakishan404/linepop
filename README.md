@@ -145,7 +145,7 @@ linepop/
 
 ## Contributing
 
-Issues and PRs are welcome on **[radhakishan404/linepop](https://github.com/radhakishan404/linepop)** (source of truth). A deploy mirror may live at [rkcodex/linepop](https://github.com/rkcodex/linepop); see [docs/SYNC-RKCODEX.md](docs/SYNC-RKCODEX.md).
+Issues and PRs are welcome. Please keep changes focused; match existing TypeScript and Preact patterns.
 
 1. Fork the repo  
 2. Create a branch (`git checkout -b fix/export-quality`)  
